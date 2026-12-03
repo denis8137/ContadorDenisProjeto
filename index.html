@@ -137,6 +137,22 @@
     .btn-export-pdf { background: var(--danger); color: #fff; border: none; padding: 10px 18px; border-radius: 8px; font-weight: 700; cursor: pointer; transition: opacity 0.2s; }
     .btn-export-csv:hover, .btn-export-pdf:hover { opacity: 0.9; }
 
+    /* Cards de Resumo e Média */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .stat-card {
+      background: #0b0f19;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 18px;
+    }
+    .stat-label { font-size: 0.75rem; text-transform: uppercase; color: var(--subtext); font-weight: 700; margin-bottom: 4px; }
+    .stat-value { font-size: 1.4rem; font-weight: 800; color: var(--accent); }
+
     table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.88rem; }
     th, td { padding: 14px 16px; text-align: left; border-bottom: 1px solid var(--border); }
     th { background: #0b0f19; color: var(--subtext); font-weight: 700; text-transform: uppercase; font-size: 0.78rem; }
@@ -156,7 +172,7 @@
 
   <div class="container">
     <h1>Analisador de Ensalamento Consolidado por Escola</h1>
-    <p class="desc">Soma automaticamente os candidatos por escola e período, exibindo o ranking geral com exportação em CSV e PDF.</p>
+    <p class="desc">Soma automaticamente os candidatos por escola e período, exibindo o ranking geral, média por escola e exportação em CSV e PDF.</p>
 
     <!-- Área de Upload -->
     <div class="upload-card" id="cardUpload">
@@ -188,7 +204,23 @@
         <div class="method-buttons">
           <button type="button" class="btn-method active-m1" id="btnMetodo1">Pesquisa Normal</button>
           <button type="button" class="btn-method" id="btnMetodo2">⚡ Pesquisa Método 2 (INEPAM)</button>
-          <button type="button" class="btn-method" id="btnMetodo3">🚀 Pesquisa Método 3 (Instituto Mais / Geral)</button>
+          <button type="button" class="btn-method" id="btnMetodo3">🚀 Pesquisa Método 3 (Local de Prova / Geral)</button>
+        </div>
+      </div>
+
+      <!-- Cards de Estatísticas e Média -->
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">Total de Candidatos</div>
+          <div class="stat-value" id="statTotalAlunos">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Escolas / Turnos Listados</div>
+          <div class="stat-value" id="statTotalEscolas">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Média de Alunos por Escola</div>
+          <div class="stat-value" id="statMediaAlunos" style="color: var(--success);">0</div>
         </div>
       </div>
 
@@ -249,6 +281,10 @@
     const exportPdfBtn = document.getElementById('exportPdfBtn');
     const filtroPeriodo = document.getElementById('filtroPeriodo');
     const filtroBusca = document.getElementById('filtroBusca');
+
+    const statTotalAlunos = document.getElementById('statTotalAlunos');
+    const statTotalEscolas = document.getElementById('statTotalEscolas');
+    const statMediaAlunos = document.getElementById('statMediaAlunos');
     
     const btnMetodo1 = document.getElementById('btnMetodo1');
     const btnMetodo2 = document.getElementById('btnMetodo2');
@@ -327,7 +363,7 @@
 
       if (metodo === 1) methodStatusText.innerHTML = 'Modo ativo: <strong>Pesquisa Normal (Padrão IBAM / M-T)</strong>';
       else if (metodo === 2) methodStatusText.innerHTML = 'Modo ativo: <strong>Pesquisa Método 2 (INEPAM / Blocos de Sala)</strong>';
-      else methodStatusText.innerHTML = 'Modo ativo: <strong>Pesquisa Método 3 (Instituto Mais / Geral)</strong>';
+      else methodStatusText.innerHTML = 'Modo ativo: <strong>Pesquisa Método 3 (Local de Prova / Geral)</strong>';
 
       progressBox.style.display = "block";
       progressBar.style.width = "0%";
@@ -489,46 +525,57 @@
     }
 
     // =========================================================================
-    // MÉTODO 3: INSTITUTO MAIS / CONTAGEM DIRETA POR NOME DE ESCOLA
+    // MÉTODO 3: CAPTURA AMPLA DE TODOS OS LOCAIS DE PROVA (Qualquer tabela/layout)
     // =========================================================================
     async function processarMetodo3(pdf, totalPages) {
       const contagem = {};
 
-      // Captura o nome da escola (e opcionalmente o código de 3 dígitos antes) sem depender de rua ou quebra de linha
-      // Para no início do logradouro (Rua, Av., Praça, Estrada, Alameda, etc.) ou parêntese de observação
-      const regexEscolaDireta = /(?:(\b\d{3})\s*[-–]?\s*)?\b((?:EE|E\.E\.|EMEF|E\.M\.E\.F\.|EMEIF|EMEB|UME|COLÉGIO|COLEGIO|ESCOLA|FACULDADE|UNIVERSIDADE|INSTITUTO)\s+[A-ZÀ-Úa-zà-ú0-9\.\sªº\(\)\-]{4,65}?)(?=\s+(?:Rua|R\.|Av\.|Avenida|Alameda|Al\.|Praça|Pça\.|Estrada|Est\.|Rodovia|Rod\.|Travessa|Tv\.|\(antiga)\b)/gi;
+      // Busca qualquer instituição de ensino precedida ou não por código numérico (ex: "101 - EE ...", "EMEF ...", "EE ...")
+      // Encerra a captura antes de logradouro, parêntese explicativo, número de sala ou fim de célula
+      const regexTodasEscolas = /(?:(\b\d{2,4})\s*[-–]?\s*)?\b((?:EE|E\.E\.|EMEF|E\.M\.E\.F\.|EMEIF|EMEB|EMEI|EM|E\.M\.|UME|U\.M\.E\.|COLÉGIO|COLEGIO|ESCOLA|FACULDADE|UNIVERSIDADE|FATEC|ETEC|SENAI|SENAC|UNIP|UNISANTA|UNISANTOS)\s+[A-ZÀ-Úa-zà-ú0-9\.\sªº\-]{4,60}?)(?=\s*(?:\(antiga|\bRua\b|\bR\.|\bAv\.|\bAvenida\b|\bAlameda\b|\bAl\.|\bPraça\b|\bPça\.|\bEstrada\b|\bEst\.|\bRodovia\b|\bRod\.|\bTravessa\b|\bTv\.|\b\d{3}\b|\b\d{2}\/\d{2}\b|\bSALA\b|$))/gi;
 
       for (let i = 1; i <= totalPages; i++) {
         const page = await pdf.getPage(i);
         const content = await page.getTextContent();
         let pageText = normalizar(content.items.map(it => it.str).join(' '));
 
-        // Ignora páginas iniciais do edital (antes da listagem de inscritos)
-        if (!/RELAÇÃO DE CANDIDATOS|Inscrição\s*nº/i.test(pageText)) {
+        // Pula páginas iniciais que contêm apenas regras gerais (sem tabela de candidatos)
+        if (i <= 6 && !/Inscrição\s*nº|RELAÇÃO DE CANDIDATOS|LOCAL DE PROVA/i.test(pageText)) {
           continue;
         }
 
         let match;
-        while ((match = regexEscolaDireta.exec(pageText)) !== null) {
+        while ((match = regexTodasEscolas.exec(pageText)) !== null) {
           const codigo = match[1] ? match[1].trim() : "";
           let nomeEscola = match[2]
             .replace(/Ipojucã/g, 'Ipojuca')
+            .replace(/\(Ipojuca\)/gi, '')
             .replace(/Prof\.\s*a\b/gi, 'Prof.ª')
             .replace(/Prof\.(?!ª)/gi, 'Prof.ª')
             .replace(/^[-–\s]+|[-–\s]+$/g, '')
             .replace(/\s+/g, ' ')
             .trim();
 
-          // Ignora menções institucionais do próprio cabeçalho/rodapé como "INSTITUTO MAIS"
-          if (/INSTITUTO\s+MAIS/i.test(nomeEscola) || nomeEscola.length < 6) {
+          // Filtra ruídos de cabeçalho/texto que não são nomes de escolas
+          if (
+            nomeEscola.length < 6 ||
+            /^(?:DE|DA|DO|DOS|DAS|EM|PARA|COM|NO|NA)\b/i.test(nomeEscola) ||
+            /LOCAL\s*(?:DA|DE)?\s*PROVA|INSTITUTO\s+MAIS|MUNICIPAL\s+DE|OBJETIVA|CANDIDATO/i.test(nomeEscola)
+          ) {
             continue;
           }
 
-          // Identifica período pelo código (1xx = Manhã, 2xx = Tarde) ou pelo contexto próximo
+          // Identifica período pelo código (1xx = Manhã, 2xx = Tarde) ou horário próximo no texto
           let periodo = "Geral";
-          if (codigo.startsWith("1")) periodo = "Manhã";
-          else if (codigo.startsWith("2")) periodo = "Tarde";
-          else if (codigo.startsWith("3")) periodo = "Noite / Integral";
+          if (codigo.startsWith("1")) {
+            periodo = "Manhã";
+          } else if (codigo.startsWith("2")) {
+            periodo = "Tarde";
+          } else {
+            const trechoProximo = pageText.slice(match.index, match.index + 220);
+            if (/08h|09h|MANHÃ/i.test(trechoProximo)) periodo = "Manhã";
+            else if (/13h|14h|15h|TARDE/i.test(trechoProximo)) periodo = "Tarde";
+          }
 
           const tituloExibicao = codigo ? `${codigo} - ${nomeEscola}` : nomeEscola;
           const chave = `${tituloExibicao.toUpperCase()}___${periodo}`;
@@ -592,6 +639,9 @@
         let dica = 'Nenhum local reconhecido neste modo. Experimente alternar entre <strong>Pesquisa Normal</strong>, <strong>⚡ Método 2</strong> ou <strong>🚀 Método 3</strong> acima.';
         tableBody.innerHTML = `<tr><td colspan="4" class="empty-row">${dica}</td></tr>`;
         totalResumo.innerText = "0 escolas";
+        statTotalAlunos.innerText = "0";
+        statTotalEscolas.innerText = "0";
+        statMediaAlunos.innerText = "0";
         resultsArea.style.display = "block";
         return;
       }
@@ -613,7 +663,12 @@
         tableBody.appendChild(tr);
       });
 
-      totalResumo.innerText = `Total: ${total.toLocaleString('pt-BR')} alunos distribuídos em ${dados.length} escolas/locais`;
+      const media = Math.round(total / dados.length);
+      statTotalAlunos.innerText = total.toLocaleString('pt-BR');
+      statTotalEscolas.innerText = dados.length.toLocaleString('pt-BR');
+      statMediaAlunos.innerText = `${media.toLocaleString('pt-BR')} alunos/escola`;
+
+      totalResumo.innerText = `Total: ${total.toLocaleString('pt-BR')} alunos em ${dados.length} escolas/locais (Média de ${media} alunos por escola)`;
       resultsArea.style.display = "block";
     }
 
@@ -646,6 +701,7 @@
       const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
       const totalAlunos = dados.reduce((acc, item) => acc + item.total, 0);
+      const mediaAlunos = Math.round(totalAlunos / dados.length);
       const periodoTexto = filtroPeriodo.value === "TODOS" ? "Todos os Períodos" : filtroPeriodo.value;
       const buscaTexto = filtroBusca.value.trim() ? ` | Filtro: "${filtroBusca.value.trim()}"` : "";
 
@@ -657,7 +713,7 @@
       doc.setTextColor(100, 116, 139);
       doc.text(`Arquivo base: ${nomeArquivoAtual || 'Documento PDF'}`, 14, 24);
       doc.text(`Período: ${periodoTexto}${buscaTexto}`, 14, 29);
-      doc.text(`Total: ${totalAlunos.toLocaleString('pt-BR')} alunos em ${dados.length} escolas/locais`, 14, 34);
+      doc.text(`Total: ${totalAlunos.toLocaleString('pt-BR')} alunos em ${dados.length} escolas | Média: ${mediaAlunos} alunos/escola`, 14, 34);
 
       const linhasTabela = dados.map((item, idx) => [
         `#${idx + 1}`,
