@@ -31,7 +31,7 @@
 
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { background-color: var(--bg); color: var(--text); padding: 30px 15px; display: flex; justify-content: center; }
-    .container { width: 100%; max-width: 1300px; background-color: var(--card); border-radius: 16px; padding: 32px; box-shadow: 0 12px 40px rgba(0,0,0,0.6); border: 1px solid var(--border); }
+    .container { width: 100%; max-width: 1250px; background-color: var(--card); border-radius: 16px; padding: 32px; box-shadow: 0 12px 40px rgba(0,0,0,0.6); border: 1px solid var(--border); }
     
     h1 { font-size: 1.7rem; color: var(--accent); margin-bottom: 6px; }
     p.desc { color: var(--subtext); margin-bottom: 24px; font-size: 0.95rem; }
@@ -147,7 +147,6 @@
     .badge-tarde { background: #3b2d18; color: #fbbf24; }
     .badge-geral { background: #243049; color: #cbd5e1; }
     .badge-periodo-num { background: #2e1065; color: #c4b5fd; }
-    .endereco-txt { color: #94a3b8; font-size: 0.82rem; }
     .total-col { font-weight: 800; font-size: 1.15rem; color: var(--accent); text-align: right; }
     th.right { text-align: right; }
     .empty-row { text-align: center; color: var(--subtext); padding: 35px; }
@@ -157,7 +156,7 @@
 
   <div class="container">
     <h1>Analisador de Ensalamento Consolidado por Escola</h1>
-    <p class="desc">Soma automaticamente todas as salas de cada escola/bloco por período, exibindo o ranking geral com exportação em CSV e PDF.</p>
+    <p class="desc">Soma automaticamente os candidatos por escola e período, exibindo o ranking geral com exportação em CSV e PDF.</p>
 
     <!-- Área de Upload -->
     <div class="upload-card" id="cardUpload">
@@ -189,7 +188,7 @@
         <div class="method-buttons">
           <button type="button" class="btn-method active-m1" id="btnMetodo1">Pesquisa Normal</button>
           <button type="button" class="btn-method" id="btnMetodo2">⚡ Pesquisa Método 2 (INEPAM)</button>
-          <button type="button" class="btn-method" id="btnMetodo3">🚀 Pesquisa Método 3 (Instituto Mais / Tabela)</button>
+          <button type="button" class="btn-method" id="btnMetodo3">🚀 Pesquisa Método 3 (Instituto Mais / Geral)</button>
         </div>
       </div>
 
@@ -202,8 +201,8 @@
         </div>
 
         <div class="filter-group" style="flex: 2;">
-          <label for="filtroBusca">Pesquisar por Escola, Código ou Endereço</label>
-          <input type="text" id="filtroBusca" placeholder="Ex: Benedito, Hélio Zacharias, Vilma, Iris, Terezinha, Branca...">
+          <label for="filtroBusca">Pesquisar por Escola</label>
+          <input type="text" id="filtroBusca" placeholder="Digite o nome da escola para filtrar...">
         </div>
       </div>
 
@@ -224,7 +223,6 @@
             <th>#</th>
             <th>Período</th>
             <th>Escola / Local de Prova</th>
-            <th>Endereço</th>
             <th class="right">Total Alunos</th>
           </tr>
         </thead>
@@ -329,7 +327,7 @@
 
       if (metodo === 1) methodStatusText.innerHTML = 'Modo ativo: <strong>Pesquisa Normal (Padrão IBAM / M-T)</strong>';
       else if (metodo === 2) methodStatusText.innerHTML = 'Modo ativo: <strong>Pesquisa Método 2 (INEPAM / Blocos de Sala)</strong>';
-      else methodStatusText.innerHTML = 'Modo ativo: <strong>Pesquisa Método 3 (Instituto Mais / Código + Endereço)</strong>';
+      else methodStatusText.innerHTML = 'Modo ativo: <strong>Pesquisa Método 3 (Instituto Mais / Geral)</strong>';
 
       progressBox.style.display = "block";
       progressBar.style.width = "0%";
@@ -397,7 +395,7 @@
           if (escolaConsolidada.length > 6 && !/LOCAL\s*(?:DA|DE)?\s*PROVA/i.test(escolaConsolidada) && !/EDITAL/i.test(escolaConsolidada)) {
             const chave = `${escolaConsolidada.toUpperCase()}___${periodo}`;
             if (!contagem[chave]) {
-              contagem[chave] = { local: escolaConsolidada, periodo: periodo, endereco: "-", total: 0 };
+              contagem[chave] = { local: escolaConsolidada, periodo: periodo, total: 0 };
             }
             contagem[chave].total++;
           }
@@ -470,7 +468,7 @@
         if (inscricoesNaPagina && inscricoesNaPagina.length > 0 && escolaCorrente && periodoCorrente) {
           const chave = `${escolaCorrente.toUpperCase()}___${periodoCorrente}`;
           if (!contagem[chave]) {
-            contagem[chave] = { local: escolaCorrente, periodo: periodoCorrente, endereco: "-", total: 0 };
+            contagem[chave] = { local: escolaCorrente, periodo: periodoCorrente, total: 0 };
           }
           contagem[chave].total += inscricoesNaPagina.length;
         }
@@ -491,56 +489,54 @@
     }
 
     // =========================================================================
-    // MÉTODO 3: INSTITUTO MAIS / CÓDIGO + ESCOLA + ENDEREÇO
+    // MÉTODO 3: INSTITUTO MAIS / CONTAGEM DIRETA POR NOME DE ESCOLA
     // =========================================================================
     async function processarMetodo3(pdf, totalPages) {
       const contagem = {};
 
-      // Captura padrões como:
-      // "101 - EE Benedito Olympio Leite (Ipojuca) (antiga EE Jardim Rua Amábile Módolo Pascoli, 401, Jd. Paraíso - Boituva/SP"
-      // "203 - EMEF Hélio Zacharias Rua Wanderlei Pereira Camargo, 155 (próxima à UPA Boituva), Pq. Res. Esplanada - Boituva/SP"
-      // Aceita também falta de hífen após o código (ex: "104 EMEF...") e variação na barra final ("Boituva/SP" ou "BoituvaSP/")
-      const regexInstitutoMais = /\b(\d{3})\s*[-–]?\s*((?:EE|E\.E\.|EMEF|E\.M\.E\.F\.|EMEIF|EMEB|UME|COLÉGIO|COLEGIO|ESCOLA|FACULDADE|UNIVERSIDADE|INSTITUTO)\s+[^0-9\n\r]+?)\s+((?:Rua|R\.|Av\.|Avenida|Alameda|Al\.|Praça|Pça\.|Estrada|Est\.|Rodovia|Rod\.|Travessa|Tv\.)\s+.+?(?:\/SP|SP\/))/gi;
+      // Captura o nome da escola (e opcionalmente o código de 3 dígitos antes) sem depender de rua ou quebra de linha
+      // Para no início do logradouro (Rua, Av., Praça, Estrada, Alameda, etc.) ou parêntese de observação
+      const regexEscolaDireta = /(?:(\b\d{3})\s*[-–]?\s*)?\b((?:EE|E\.E\.|EMEF|E\.M\.E\.F\.|EMEIF|EMEB|UME|COLÉGIO|COLEGIO|ESCOLA|FACULDADE|UNIVERSIDADE|INSTITUTO)\s+[A-ZÀ-Úa-zà-ú0-9\.\sªº\(\)\-]{4,65}?)(?=\s+(?:Rua|R\.|Av\.|Avenida|Alameda|Al\.|Praça|Pça\.|Estrada|Est\.|Rodovia|Rod\.|Travessa|Tv\.|\(antiga)\b)/gi;
 
       for (let i = 1; i <= totalPages; i++) {
         const page = await pdf.getPage(i);
         const content = await page.getTextContent();
         let pageText = normalizar(content.items.map(it => it.str).join(' '));
 
-        // Ignora páginas iniciais de instruções que não têm a tabela de inscritos
+        // Ignora páginas iniciais do edital (antes da listagem de inscritos)
         if (!/RELAÇÃO DE CANDIDATOS|Inscrição\s*nº/i.test(pageText)) {
           continue;
         }
 
         let match;
-        while ((match = regexInstitutoMais.exec(pageText)) !== null) {
-          const codigo = match[1].trim();
+        while ((match = regexEscolaDireta.exec(pageText)) !== null) {
+          const codigo = match[1] ? match[1].trim() : "";
           let nomeEscola = match[2]
-            .replace(/\(antiga\s+EE\s+Jardim\s*$/i, '(antiga EE Jardim Ipojuca)')
             .replace(/Ipojucã/g, 'Ipojuca')
-            .replace(/Prof\.\s*a\b/g, 'Prof.ª')
+            .replace(/Prof\.\s*a\b/gi, 'Prof.ª')
+            .replace(/Prof\.(?!ª)/gi, 'Prof.ª')
+            .replace(/^[-–\s]+|[-–\s]+$/g, '')
             .replace(/\s+/g, ' ')
             .trim();
 
-          let endereco = match[3]
-            .replace(/BoituvaSP\//gi, 'Boituva/SP')
-            .replace(/\s+/g, ' ')
-            .trim();
+          // Ignora menções institucionais do próprio cabeçalho/rodapé como "INSTITUTO MAIS"
+          if (/INSTITUTO\s+MAIS/i.test(nomeEscola) || nomeEscola.length < 6) {
+            continue;
+          }
 
-          // No padrão Instituto Mais, códigos 1xx são Manhã (08h30) e 2xx são Tarde (14h30)
+          // Identifica período pelo código (1xx = Manhã, 2xx = Tarde) ou pelo contexto próximo
           let periodo = "Geral";
           if (codigo.startsWith("1")) periodo = "Manhã";
           else if (codigo.startsWith("2")) periodo = "Tarde";
           else if (codigo.startsWith("3")) periodo = "Noite / Integral";
 
-          const tituloCompleto = `${codigo} - ${nomeEscola}`;
-          const chave = `${codigo}___${nomeEscola.toUpperCase()}`;
+          const tituloExibicao = codigo ? `${codigo} - ${nomeEscola}` : nomeEscola;
+          const chave = `${tituloExibicao.toUpperCase()}___${periodo}`;
 
           if (!contagem[chave]) {
             contagem[chave] = {
-              local: tituloCompleto,
+              local: tituloExibicao,
               periodo: periodo,
-              endereco: endereco,
               total: 0
             };
           }
@@ -578,9 +574,7 @@
       const busca = filtroBusca.value.toLowerCase().trim();
       return dadosGerais.filter(it => {
         const matchPer = per === "TODOS" || it.periodo === per;
-        const matchBusca = busca === "" || 
-                           it.local.toLowerCase().includes(busca) || 
-                           (it.endereco && it.endereco.toLowerCase().includes(busca));
+        const matchBusca = busca === "" || it.local.toLowerCase().includes(busca);
         return matchPer && matchBusca;
       });
     }
@@ -596,7 +590,7 @@
 
       if (dados.length === 0) {
         let dica = 'Nenhum local reconhecido neste modo. Experimente alternar entre <strong>Pesquisa Normal</strong>, <strong>⚡ Método 2</strong> ou <strong>🚀 Método 3</strong> acima.';
-        tableBody.innerHTML = `<tr><td colspan="5" class="empty-row">${dica}</td></tr>`;
+        tableBody.innerHTML = `<tr><td colspan="4" class="empty-row">${dica}</td></tr>`;
         totalResumo.innerText = "0 escolas";
         resultsArea.style.display = "block";
         return;
@@ -614,7 +608,6 @@
           <td class="rank">#${index + 1}</td>
           <td><span class="badge ${badgeClass}">${item.periodo}</span></td>
           <td><strong>${item.local}</strong></td>
-          <td class="endereco-txt">${item.endereco || '-'}</td>
           <td class="total-col">${item.total.toLocaleString('pt-BR')}</td>
         `;
         tableBody.appendChild(tr);
@@ -629,9 +622,9 @@
       const dados = obterDadosFiltrados();
       if (dados.length === 0) return;
 
-      let csv = "\uFEFFPosição;Período;Escola / Local de Prova;Endereço;Total de Alunos\n";
+      let csv = "\uFEFFPosição;Período;Escola / Local de Prova;Total de Alunos\n";
       dados.forEach((item, i) => {
-        csv += `${i + 1};"${item.periodo}";"${item.local.replace(/"/g, '""')}";"${(item.endereco || '-').replace(/"/g, '""')}";${item.total}\n`;
+        csv += `${i + 1};"${item.periodo}";"${item.local.replace(/"/g, '""')}";${item.total}\n`;
       });
 
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -650,7 +643,7 @@
       if (dados.length === 0) return;
 
       const { jsPDF } = window.jspdf;
-      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
       const totalAlunos = dados.reduce((acc, item) => acc + item.total, 0);
       const periodoTexto = filtroPeriodo.value === "TODOS" ? "Todos os Períodos" : filtroPeriodo.value;
@@ -670,13 +663,12 @@
         `#${idx + 1}`,
         item.periodo,
         item.local,
-        item.endereco || '-',
         item.total.toLocaleString('pt-BR')
       ]);
 
       doc.autoTable({
         startY: 39,
-        head: [['Pos.', 'Período', 'Escola / Local de Prova', 'Endereço', 'Alunos']],
+        head: [['Pos.', 'Período', 'Escola / Local de Prova', 'Alunos']],
         body: linhasTabela,
         theme: 'grid',
         styles: {
@@ -697,9 +689,8 @@
         columnStyles: {
           0: { cellWidth: 14, halign: 'center', fontStyle: 'bold' },
           1: { cellWidth: 28, halign: 'center' },
-          2: { cellWidth: 95 },
-          3: { cellWidth: 'auto' },
-          4: { cellWidth: 22, halign: 'right', fontStyle: 'bold' }
+          2: { cellWidth: 'auto' },
+          3: { cellWidth: 24, halign: 'right', fontStyle: 'bold' }
         },
         didDrawPage: function (data) {
           const pageCount = doc.internal.getNumberOfPages();
