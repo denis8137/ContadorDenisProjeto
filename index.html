@@ -205,7 +205,7 @@
       <!-- Seletor de Método de Leitura -->
       <div class="method-bar">
         <div class="method-info" id="methodStatusText">
-          Modo ativo: <strong>Pesquisa Normal (Padrão IBAM / M-T)</strong>
+          Modo ativo: <strong>Método 1 (Padrão IBAM / M-T)</strong>
         </div>
         <div class="method-buttons">
           <button type="button" class="btn-method active-m1" id="btnMetodo1">Método 1 (IBAM)</button>
@@ -239,8 +239,18 @@
           </select>
         </div>
 
+        <div class="filter-group">
+          <label for="filtroOrdem">Ordenar Resultados Por</label>
+          <select id="filtroOrdem">
+            <option value="QTD_DESC">Quantidade de Alunos (Maior → Menor)</option>
+            <option value="QTD_ASC">Quantidade de Alunos (Menor → Maior)</option>
+            <option value="AZ">Ordem Alfabética (A → Z)</option>
+            <option value="ZA">Ordem Alfabética (Z → A)</option>
+          </select>
+        </div>
+
         <div class="filter-group" style="flex: 2;">
-          <label for="filtroBusca">Pesquisar por Escola, Código ou Cidade</label>
+          <label for="filtroBusca">Pesquisar por Escola ou Cidade</label>
           <input type="text" id="filtroBusca" placeholder="Ex: Anhanguera, UNIFACP, Campinas, Paulínia, Sumaré...">
         </div>
       </div>
@@ -289,6 +299,7 @@
     const exportPdfBtn = document.getElementById('exportPdfBtn');
     const shareWppBtn = document.getElementById('shareWppBtn');
     const filtroPeriodo = document.getElementById('filtroPeriodo');
+    const filtroOrdem = document.getElementById('filtroOrdem');
     const filtroBusca = document.getElementById('filtroBusca');
 
     const statTotalAlunos = document.getElementById('statTotalAlunos');
@@ -358,6 +369,15 @@
         .trim();
     }
 
+    // Remove códigos numéricos ou de turno no início do nome da escola (ex: "0109 - ", "101 - ", "M-130 - ")
+    function limparCodigoInicial(nome) {
+      if (!nome) return "";
+      return nome
+        .replace(/^(?:[MT]\s*[-–]?\s*\d{1,4}|\d{2,4})\s*[-–]?\s*/i, '')
+        .replace(/^[-–\s]+/, '')
+        .trim();
+    }
+
     // Reconstrói as linhas visuais de uma página agrupando por coordenada Y e ordenando por X
     function extrairLinhasOrdenadas(content) {
       const linhas = [];
@@ -377,7 +397,6 @@
         linhaExistente.itens.push({ x, str: txt });
       }
 
-      // Ordena de cima para baixo (Y decrescente no PDF) e da esquerda para a direita (X crescente)
       linhas.sort((a, b) => b.y - a.y);
       return linhas.map(l => {
         l.itens.sort((a, b) => a.x - b.x);
@@ -469,6 +488,8 @@
             .replace(/\s+/g, ' ')
             .trim();
 
+          escolaConsolidada = limparCodigoInicial(escolaConsolidada);
+
           if (escolaConsolidada.length > 6 && !/LOCAL\s*(?:DA|DE)?\s*PROVA/i.test(escolaConsolidada) && !/EDITAL/i.test(escolaConsolidada)) {
             const chave = `${escolaConsolidada.toUpperCase()}___${periodo}`;
             if (!contagem[chave]) {
@@ -487,7 +508,7 @@
         }
       }
 
-      return Object.values(contagem).sort((a, b) => b.total - a.total);
+      return Object.values(contagem);
     }
 
     // =========================================================================
@@ -537,7 +558,7 @@
         else {
           const matchOutroLocal = pageText.match(/\d+[º°]\s*Per[íi]odo\s*[-–]?\s*([A-ZÀ-Ú0-9\s\.\-\/]{6,70}?)\s*[-–]?\s*SALA\s*\d+/i);
           if (matchOutroLocal) {
-            escolaCorrente = matchOutroLocal[1].replace(/Local\/Sala/gi, '').replace(/^[-–\s]+|[-–\s]+$/g, '').trim();
+            escolaCorrente = limparCodigoInicial(matchOutroLocal[1].replace(/Local\/Sala/gi, '').replace(/^[-–\s]+|[-–\s]+$/g, '').trim());
           }
         }
 
@@ -559,10 +580,7 @@
         }
       }
 
-      return Object.values(contagem).sort((a, b) => {
-        if (a.periodo !== b.periodo) return a.periodo.localeCompare(b.periodo);
-        return b.total - a.total;
-      });
+      return Object.values(contagem);
     }
 
     // =========================================================================
@@ -584,974 +602,16 @@
         let match;
         while ((match = regexTodasEscolas.exec(pageText)) !== null) {
           const codigo = match[1] ? match[1].trim() : "";
-          let nomeEscola = match[2]
-            .replace(/Ipojucã/g, 'Ipojuca')
-            .replace(/\(Ipojuca\)/gi, '')
-            .replace(/Prof\.\s*a\b/gi, 'Prof.ª')
-            .replace(/Prof\.(?!ª)/gi, 'Prof.ª')
-            .replace(/^[-–\s]+|[-–\s]+$/g, '')
-            .replace(/\s+/g, ' ')
-            .trim();
-
-          if (
-            nomeEscola.length < 6 ||
-            /^(?:DE|DA|DO|DOS|DAS|EM|PARA|COM|NO|NA)\b/i.test(nomeEscola) ||
-            /LOCAL\s*(?:DA|DE)?\s*PROVA|INSTITUTO\s+MAIS|MUNICIPAL\s+DE|OBJETIVA|CANDIDATO/i.test(nomeEscola)
-          ) {
-            continue;
-          }
-
-          let periodo = "Geral";
-          if (codigo.startsWith("1")) periodo = "Manhã";
-          else if (codigo.startsWith("2")) periodo = "Tarde";
-          else {
-            const trechoProximo = pageText.slice(match.index, match.index + 220);
-            if (/08h|09h|MANHÃ/i.test(trechoProximo)) periodo = "Manhã";
-            else if (/13h|14h|15h|TARDE/i.test(trechoProximo)) periodo = "Tarde";
-          }
-
-          const tituloExibicao = codigo ? `${codigo} - ${nomeEscola}` : nomeEscola;
-          const chave = `${tituloExibicao.toUpperCase()}___${periodo}`;
-
-          if (!contagem[chave]) {
-            contagem[chave] = { local: tituloExibicao, periodo: periodo, total: 0 };
-          }
-          contagem[chave].total++;
-        }
-
-        if (i % 10 === 0 || i === totalPages) {
-          const pct = Math.round((i / totalPages) * 100);
-          progressBar.style.width = pct + "%";
-          percentLabel.innerText = pct + "%";
-          statusLabel.innerText = `Método 3: página ${i} de ${totalPages}...`;
-          await new Promise(r => setTimeout(r, 0));
-        }
-      }
-
-      return Object.values(contagem).sort((a, b) => b.total - a.total);
-    }
-
-    // =========================================================================
-    // MÉTODO 4: VUNESP (1. LISTA DE PRÉDIOS POR CÓDIGO + 2. LISTA DE CANDIDATOS)
-    // =========================================================================
-    async function processarMetodo4(pdf, totalPages) {
-      const mapaPredios = {}; // Ex: { "0101": { nome: "EE CULTO À CIÊNCIA", cidade: "Campinas - SP" } }
-      const contagem = {};
-
-      let emListaDePredios = false;
-      let emListaDeCandidatos = false;
-      let codigoEmConstrucao = null;
-      let aguardandoNomeDoCodigo = false;
-
-      // Filtra cabeçalhos e rodapés institucionais que se repetem em todas as páginas
-      function ehRuidoCabecalhoRodape(linha) {
-        return /^(?:PAUL[ÍI]NIA|Prefeitura\s+Municipal|Paul[íi]nia\s+CIDADE|conectada|www\.|Av\.\s+Prefeito\s+Jos[ée]\s+Lozano|\(\d{2}\)\s*\d{4})/i.test(linha);
-      }
-
-      // Regex de linha de candidato VUNESP:
-      // Ex: "ABDALA MONTEIRO DA SILVA 3030786-4 001 0104 001 13:00"
-      const regexLinhaCandidato = /\b\d{6,9}-\d\s+\d{3}\s+(\d{4})\s+\d{3}\s+(\d{2}:\d{2})\b/;
-      // Fallback caso o número de inscrição tenha ido para outra linha, mas Prédio + Sala + Hora estejam juntos
-      const regexFallbackPredioSalaHora = /\b(\d{4})\s+\d{3}\s+(\d{2}:\d{2})\b/;
-
-      for (let i = 1; i <= totalPages; i++) {
-        const page = await pdf.getPage(i);
-        const content = await page.getTextContent();
-        const linhas = extrairLinhasOrdenadas(content);
-
-        for (let idx = 0; idx < linhas.length; idx++) {
-          const linha = linhas[idx];
-          if (!linha || ehRuidoCabecalhoRodape(linha)) continue;
-
-          // Detecta início da Lista de Prédios
-          if (/LISTA\s+DE\s+PR[ÉE]DIOS/i.test(linha)) {
-            emListaDePredios = true;
-            emListaDeCandidatos = false;
-            continue;
-          }
-
-          // Detecta início da Lista de Candidatos
-          if (/LISTA\s+DE\s+CANDIDATOS|IN[ÍI]CIO\s+DA\s+PROVA/i.test(linha) && !emListaDeCandidatos) {
-            emListaDePredios = false;
-            emListaDeCandidatos = true;
-            codigoEmConstrucao = null;
-            aguardandoNomeDoCodigo = false;
-            continue;
-          }
-
-          // FASE 1: Ler o dicionário de prédios (Código 4 dígitos -> Nome + Cidade)
-          if (emListaDePredios) {
-            const matchCod = linha.match(/^(\d{4})\b(.*)$/);
-            if (matchCod) {
-              const cod = matchCod[1];
-              const resto = matchCod[2].replace(/^[-–\s]+/, '').trim();
-              mapaPredios[cod] = { nome: resto || "", cidade: "" };
-              codigoEmConstrucao = cod;
-              aguardandoNomeDoCodigo = (resto.length < 3);
-            } else if (codigoEmConstrucao) {
-              if (aguardandoNomeDoCodigo) {
-                mapaPredios[codigoEmConstrucao].nome = linha.trim();
-                aguardandoNomeDoCodigo = false;
-              } else {
-                // Captura a cidade no formato "Campinas - SP", "Paulínia - SP", "Sumaré - SP"
-                const matchCidade = linha.match(/^([A-ZÀ-Úa-zà-ú\s]{3,35}\s*[-–]\s*[A-Z]{2})$/);
-                if (matchCidade && !mapaPredios[codigoEmConstrucao].cidade) {
-                  mapaPredios[codigoEmConstrucao].cidade = matchCidade[1].replace(/\s*[-–]\s*/, ' - ').trim();
-                }
-              }
-            }
-            continue;
-          }
-
-          // FASE 2: Contar cada candidato e cruzar com o código do prédio
-          if (emListaDeCandidatos) {
-            let matchCand = linha.match(regexLinhaCandidato);
-            if (!matchCand) {
-              const matchFb = linha.match(regexFallbackPredioSalaHora);
-              if (matchFb && mapaPredios[matchFb[1]]) {
-                matchCand = matchFb;
-              }
-            }
-
-            if (matchCand) {
-              const codPredio = matchCand[1];
-              const horario = matchCand[2]; // Ex: "13:00"
-              const horaNum = parseInt(horario.split(':')[0], 10);
-
-              let periodo = `Geral (${horario})`;
-              if (horaNum < 12) periodo = `Manhã (${horario})`;
-              else if (horaNum < 18) periodo = `Tarde (${horario})`;
-              else periodo = `Noite (${horario})`;
-
-              const infoPredio = mapaPredios[codPredio];
-              let nomeExibicao = `Prédio ${codPredio}`;
-              if (infoPredio && infoPredio.nome) {
-                nomeExibicao = infoPredio.cidade
-                  ? `${codPredio} - ${infoPredio.nome} (${infoPredio.cidade})`
-                  : `${codPredio} - ${infoPredio.nome}`;
-              }
-
-              const chave = `${codPredio}___${periodo}`;
-              if (!contagem[chave]) {
-                contagem[chave] = {
-                  local: nomeExibicao,
-                  periodo: periodo,
-                  total: 0
-                };
-              }
-              contagem[chave].total++;
-            }
-          }
-        }
-
-        if (i % 8 === 0 || i === totalPages) {
-          const pct = Math.round((i / totalPages) * 100);
-          progressBar.style.width = pct + "%";
-          percentLabel.innerText = pct + "%";
-          statusLabel.innerText = `Método 4 (VUNESP): página ${i} de ${totalPages}...`;
-          await new Promise(r => setTimeout(r, 0));
-        }
-      }
-
-      return Object.values(contagem).sort((a, b) => b.total - a.total);
-    }
-
-    function atualizarSelectPeriodos() {
-      const periodosUnicos = [...new Set(dadosGerais.map(d => d.periodo))];
-      filtroPeriodo.innerHTML = '<option value="TODOS">Todos os Períodos</option>';
-      periodosUnicos.forEach(p => {
-        const opt = document.createElement('option');
-        opt.value = p;
-        opt.innerText = p;
-        filtroPeriodo.appendChild(opt);
-      });
-    }
-
-    filtroPeriodo.addEventListener('change', aplicarFiltroERenderizar);
-    filtroBusca.addEventListener('input', aplicarFiltroERenderizar);
-
-    function obterDadosFiltrados() {
-      const per = filtroPeriodo.value;
-      const busca = filtroBusca.value.toLowerCase().trim();
-      return dadosGerais.filter(it => {
-        const matchPer = per === "TODOS" || it.periodo === per;
-        const matchBusca = busca === "" || it.local.toLowerCase().includes(busca);
-        return matchPer && matchBusca;
-      });
-    }
-
-    function aplicarFiltroERenderizar() {
-      const filtrados = obterDadosFiltrados();
-      renderizarTabela(filtrados);
-    }
-
-    function renderizarTabela(dados) {
-      tableBody.innerHTML = "";
-      let total = 0;
-
-      if (dados.length === 0) {
-        let dica = 'Nenhum local reconhecido neste modo. Experimente alternar entre <strong>Método 1</strong>, <strong>⚡ Método 2</strong>, <strong>🚀 Método 3</strong> ou <strong>🏛️ Método 4 (VUNESP)</strong> acima.';
-        tableBody.innerHTML = `<tr><td colspan="4" class="empty-row">${dica}</td></tr>`;
-        totalResumo.innerText = "0 escolas";
-        statTotalAlunos.innerText = "0";
-        statTotalEscolas.innerText = "0";
-        statMediaAlunos.innerText = "0";
-        resultsArea.style.display = "block";
-        return;
-      }
-
-      dados.forEach((item, index) => {
-        total += item.total;
-        let badgeClass = "badge-geral";
-        if (/Manhã/i.test(item.periodo)) badgeClass = "badge-manha";
-        else if (/Tarde/i.test(item.periodo)) badgeClass = "badge-tarde";
-        else if (/Período/i.test(item.periodo)) badgeClass = "badge-periodo-num";
-
-        const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td class="rank">#${index + 1}</td>
-          <td><span class="badge ${badgeClass}">${item.periodo}</span></td>
-          <td><strong>${item.local}</strong></td>
-          <td class="total-col">${item.total.toLocaleString('pt-BR')}</td>
-        `;
-        tableBody.appendChild(tr);
-      });
-
-      const media = Math.round(total / dados.length);
-      statTotalAlunos.innerText = total.toLocaleString('pt-BR');
-      statTotalEscolas.innerText = dados.length.toLocaleString('pt-BR');
-      statMediaAlunos.innerText = `${media.toLocaleString('pt-BR')} alunos/escola`;
-
-      totalResumo.innerText = `Total: ${total.toLocaleString('pt-BR')} alunos em ${dados.length} escolas/locais (Média de ${media} alunos por escola)`;
-      resultsArea.style.display = "block";
-    }
-
-    // =========================================================================
-    // FUNÇÃO CENTRAL PARA GERAR O DOCUMENTO PDF
-    // =========================================================================
-    function criarDocumentoPDF(dados) {
-      const { jsPDF } = window.jspdf;
-      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-
-      const totalAlunos = dados.reduce((acc, item) => acc + item.total, 0);
-      const mediaAlunos = Math.round(totalAlunos / dados.length);
-      const periodoTexto = filtroPeriodo.value === "TODOS" ? "Todos os Períodos" : filtroPeriodo.value;
-      const buscaTexto = filtroBusca.value.trim() ? ` | Filtro: "${filtroBusca.value.trim()}"` : "";
-
-      doc.setFontSize(15);
-      doc.setTextColor(15, 23, 42);
-      doc.text("Relatório Consolidado por Escola - Distribuição de Candidatos", 14, 18);
-
-      doc.setFontSize(9.5);
-      doc.setTextColor(100, 116, 139);
-      doc.text(`Arquivo base: ${nomeArquivoAtual || 'Documento PDF'}`, 14, 24);
-      doc.text(`Período: ${periodoTexto}${buscaTexto}`, 14, 29);
-      doc.text(`Total: ${totalAlunos.toLocaleString('pt-BR')} alunos em ${dados.length} escolas | Média: ${mediaAlunos} alunos/escola`, 14, 34);
-
-      const linhasTabela = dados.map((item, idx) => [
-        `#${idx + 1}`,
-        item.periodo,
-        item.local,
-        item.total.toLocaleString('pt-BR')
-      ]);
-
-      doc.autoTable({
-        startY: 39,
-        head: [['Pos.', 'Período', 'Escola / Local de Prova', 'Alunos']],
-        body: linhasTabela,
-        theme: 'grid',
-        styles: {
-          fontSize: 8.5,
-          cellPadding: 3,
-          textColor: [30, 41, 59],
-          lineColor: [203, 213, 225],
-          lineWidth: 0.1
-        },
-        headStyles: {
-          fillColor: [15, 23, 42],
-          textColor: [248, 250, 252],
-          fontStyle: 'bold'
-        },
-        alternateRowStyles: {
-          fillColor: [241, 245, 249]
-        },
-        columnStyles: {
-          0: { cellWidth: 14, halign: 'center', fontStyle: 'bold' },
-          1: { cellWidth: 28, halign: 'center' },
-          2: { cellWidth: 'auto' },
-          3: { cellWidth: 24, halign: 'right', fontStyle: 'bold' }
-        },
-        didDrawPage: function (data) {
-          const pageCount = doc.internal.getNumberOfPages();
-          doc.setFontSize(8);
-          doc.setTextColor(148, 163, 184);
-          doc.text(
-            `Página ${doc.internal.getCurrentPageInfo().pageNumber} de ${pageCount}`,
-            doc.internal.pageSize.getWidth() - 32,
-            doc.internal.pageSize.getHeight() - 10
+          let nomeEscola = limparCodigoInicial(
+            match[2]
+              .replace(/Ipojucã/g, 'Ipojuca')
+              .replace(/\(Ipojuca\)/gi, '')
+              .replace(/Prof\.\s*a\b/gi, 'Prof.ª')
+              .replace(/Prof\.(?!ª)/gi, 'Prof.ª')
+              .replace(/^[-–\s]+|[-–\s]+$/g, '')
+              .replace(/\s+/g, ' ')
+              .trim()
           );
-        }
-      });
-
-      const nomeSaida = `relatorio_escolas_${nomeArquivoAtual || 'edital'}.pdf`;
-      return { doc, nomeSaida, totalAlunos, mediaAlunos };
-    }
-
-    // Exportar para CSV
-    exportCsvBtn.addEventListener('click', () => {
-      const dados = obterDadosFiltrados();
-      if (dados.length === 0) return;
-
-      let csv = "\uFEFFPosição;Período;Escola / Local de Prova;Total de Alunos\n";
-      dados.forEach((item, i) => {
-        csv += `${i + 1};"${item.periodo}";"${item.local.replace(/"/g, '""')}";${item.total}\n`;
-      });
-
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `relatorio_escolas_${nomeArquivoAtual || 'edital'}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-    });
-
-    // Baixar PDF no dispositivo
-    exportPdfBtn.addEventListener('click', () => {
-      const dados = obterDadosFiltrados();
-      if (dados.length === 0) return;
-
-      const { doc, nomeSaida } = criarDocumentoPDF(dados);
-      doc.save(nomeSaida);
-    });
-
-    // Compartilhar PDF direto no WhatsApp
-    shareWppBtn.addEventListener('click', async () => {
-      const dados = obterDadosFiltrados();
-      if (dados.length === 0) return;
-
-      const { doc, nomeSaida, totalAlunos, mediaAlunos } = criarDocumentoPDF(dados);
-      const pdfBlob = doc.output('blob');
-      const arquivoPdf = new File([pdfBlob], nomeSaida, { type: 'application/pdf' });
-
-      const textoMensagem = `📊 *Relatório de Ensalamento - ${nomeArquivoAtual || 'Concurso'}*\n` +
-        `👥 Total: *${totalAlunos.toLocaleString('pt-BR')}* alunos em *${dados.length}* escolas/turnos\n` +
-        `📈 Média: *${mediaAlunos}* alunos/escola`;
-
-      if (navigator.canShare && navigator.canShare({ files: [arquivoPdf] })) {
-        try {
-          await navigator.share({
-            files: [arquivoPdf],
-            title: 'Relatório de Ensalamento',
-            text: textoMensagem
-          });
-          return;
-        } catch (err) {
-          if (err.name === 'AbortError') return;
-        }
-      }
-
-      doc.save(nomeSaida);
-      const urlWhatsApp = `https://api.whatsapp.com/send?text=${encodeURIComponent(textoMensagem + '\n\n_(O arquivo PDF foi baixado no seu dispositivo — basta anexá-lo nesta conversa)_')}`;
-      window.open(urlWhatsApp, '_blank');
-    });
-  </script>
-</body>
-</html><!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Analisador de Ensalamento Consolidado por Escola</title>
-  
-  <!-- Leitor de PDF (Mozilla PDF.js) -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  
-  <!-- Gerador de PDF (jsPDF + AutoTable) -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
-  
-  <style>
-    :root {
-      --bg: #0b0f19;
-      --card: #151d30;
-      --border: #243049;
-      --text: #f8fafc;
-      --subtext: #94a3b8;
-      --accent: #38bdf8;
-      --primary: #0284c7;
-      --primary-hover: #0369a1;
-      --success: #10b981;
-      --whatsapp: #25d366;
-      --whatsapp-hover: #1ebe5d;
-      --danger: #e11d48;
-      --gold: #f59e0b;
-      --purple: #8b5cf6;
-      --teal: #0d9488;
-      --orange: #ea580c;
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background-color: var(--bg); color: var(--text); padding: 30px 15px; display: flex; justify-content: center; }
-    .container { width: 100%; max-width: 1250px; background-color: var(--card); border-radius: 16px; padding: 32px; box-shadow: 0 12px 40px rgba(0,0,0,0.6); border: 1px solid var(--border); }
-    
-    h1 { font-size: 1.7rem; color: var(--accent); margin-bottom: 6px; }
-    p.desc { color: var(--subtext); margin-bottom: 24px; font-size: 0.95rem; }
-
-    .upload-card {
-      border: 2px dashed var(--border);
-      border-radius: 12px;
-      padding: 40px 20px;
-      text-align: center;
-      background: rgba(11, 15, 25, 0.6);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 14px;
-      cursor: pointer;
-      transition: all 0.2s ease-in-out;
-    }
-    .upload-card:hover { border-color: var(--accent); background: rgba(11, 15, 25, 0.9); }
-    .upload-icon { font-size: 3rem; }
-
-    .btn-choose {
-      background: var(--primary);
-      color: #fff;
-      padding: 13px 28px;
-      border-radius: 8px;
-      font-weight: 700;
-      font-size: 1rem;
-      cursor: pointer;
-      border: none;
-      transition: background 0.2s;
-    }
-    .btn-choose:hover { background: var(--primary-hover); }
-    .file-name { font-weight: 600; color: var(--accent); font-size: 0.95rem; margin-top: 4px; }
-
-    .progress-box { display: none; margin-top: 24px; background: #0b0f19; border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
-    .status-text { display: flex; justify-content: space-between; font-size: 0.88rem; color: #cbd5e1; font-weight: 500; }
-    .progress-bar-bg { width: 100%; background: #243049; height: 10px; border-radius: 5px; overflow: hidden; margin-top: 10px; }
-    .progress-bar { width: 0%; height: 100%; background: var(--accent); transition: width 0.1s linear; }
-
-    .results-area { display: none; margin-top: 32px; }
-    
-    /* Barra de Alternância de Método */
-    .method-bar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: #0b0f19;
-      padding: 14px 18px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      margin-bottom: 16px;
-      flex-wrap: wrap;
-      gap: 12px;
-    }
-    .method-info { font-size: 0.88rem; color: #cbd5e1; }
-    .method-info strong { color: var(--accent); }
-    .method-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
-    
-    .btn-method {
-      background: #1e293b;
-      color: #cbd5e1;
-      border: 1px solid var(--border);
-      padding: 9px 14px;
-      border-radius: 8px;
-      font-weight: 700;
-      font-size: 0.82rem;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-    .btn-method:hover { border-color: var(--accent); color: #fff; }
-    .btn-method.active-m1 { background: var(--primary); color: #fff; border-color: var(--primary); }
-    .btn-method.active-m2 { background: var(--purple); color: #fff; border-color: var(--purple); }
-    .btn-method.active-m3 { background: var(--teal); color: #fff; border-color: var(--teal); }
-    .btn-method.active-m4 { background: var(--orange); color: #fff; border-color: var(--orange); }
-
-    .filter-panel {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 14px;
-      background: #0b0f19;
-      padding: 18px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      margin-bottom: 20px;
-      align-items: flex-end;
-    }
-    .filter-group { display: flex; flex-direction: column; gap: 6px; min-width: 180px; flex: 1; }
-    .filter-group label { font-size: 0.78rem; font-weight: 700; color: var(--subtext); text-transform: uppercase; }
-    .filter-group select, .filter-group input {
-      background: var(--card);
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 10px 14px;
-      border-radius: 6px;
-      font-size: 0.9rem;
-      outline: none;
-    }
-    .filter-group select:focus, .filter-group input:focus { border-color: var(--accent); }
-
-    .results-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px; }
-    .export-buttons { display: flex; gap: 10px; flex-wrap: wrap; }
-    
-    .btn-export-csv { background: var(--success); color: #fff; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; transition: opacity 0.2s; }
-    .btn-export-pdf { background: var(--danger); color: #fff; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; transition: opacity 0.2s; }
-    .btn-share-wpp { background: var(--whatsapp); color: #052e16; border: none; padding: 10px 18px; border-radius: 8px; font-weight: 800; cursor: pointer; transition: background 0.2s; display: inline-flex; align-items: center; gap: 6px; }
-    .btn-share-wpp:hover { background: var(--whatsapp-hover); }
-    .btn-export-csv:hover, .btn-export-pdf:hover { opacity: 0.9; }
-
-    /* Cards de Resumo e Média */
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 14px;
-      margin-bottom: 20px;
-    }
-    .stat-card {
-      background: #0b0f19;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px 18px;
-    }
-    .stat-label { font-size: 0.75rem; text-transform: uppercase; color: var(--subtext); font-weight: 700; margin-bottom: 4px; }
-    .stat-value { font-size: 1.4rem; font-weight: 800; color: var(--accent); }
-
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.88rem; }
-    th, td { padding: 14px 16px; text-align: left; border-bottom: 1px solid var(--border); }
-    th { background: #0b0f19; color: var(--subtext); font-weight: 700; text-transform: uppercase; font-size: 0.78rem; }
-    tr:hover { background: rgba(255,255,255,0.02); }
-    .rank { color: var(--gold); font-weight: bold; width: 45px; }
-    .badge { padding: 4px 10px; border-radius: 6px; font-size: 0.75rem; font-weight: 700; display: inline-block; }
-    .badge-manha { background: #1e3a5f; color: #60a5fa; }
-    .badge-tarde { background: #3b2d18; color: #fbbf24; }
-    .badge-geral { background: #243049; color: #cbd5e1; }
-    .badge-periodo-num { background: #2e1065; color: #c4b5fd; }
-    .total-col { font-weight: 800; font-size: 1.15rem; color: var(--accent); text-align: right; }
-    th.right { text-align: right; }
-    .empty-row { text-align: center; color: var(--subtext); padding: 35px; }
-  </style>
-</head>
-<body>
-
-  <div class="container">
-    <h1>Analisador de Ensalamento Consolidado por Escola</h1>
-    <p class="desc">Soma automaticamente os candidatos por escola e período, exibindo o ranking geral, média por escola e exportação/compartilhamento em PDF.</p>
-
-    <!-- Área de Upload -->
-    <div class="upload-card" id="cardUpload">
-      <span class="upload-icon">📂</span>
-      <button type="button" class="btn-choose" id="btnClick">Clique Aqui para Escolher o Arquivo PDF</button>
-      <input type="file" id="pdfFileInput" accept="application/pdf" style="display: none;">
-      <div class="file-name" id="fileNameDisplay">Nenhum arquivo selecionado</div>
-    </div>
-
-    <!-- Barra de Progresso -->
-    <div class="progress-box" id="progressBox">
-      <div class="status-text">
-        <span id="statusLabel">Aguardando...</span>
-        <span id="percentLabel">0%</span>
-      </div>
-      <div class="progress-bar-bg">
-        <div class="progress-bar" id="progressBar"></div>
-      </div>
-    </div>
-
-    <!-- Tabela e Filtros -->
-    <div class="results-area" id="resultsArea">
-      
-      <!-- Seletor de Método de Leitura -->
-      <div class="method-bar">
-        <div class="method-info" id="methodStatusText">
-          Modo ativo: <strong>Pesquisa Normal (Padrão IBAM / M-T)</strong>
-        </div>
-        <div class="method-buttons">
-          <button type="button" class="btn-method active-m1" id="btnMetodo1">Método 1 (IBAM)</button>
-          <button type="button" class="btn-method" id="btnMetodo2">⚡ Método 2 (INEPAM)</button>
-          <button type="button" class="btn-method" id="btnMetodo3">🚀 Método 3 (Inst. Mais)</button>
-          <button type="button" class="btn-method" id="btnMetodo4">🏛️ Método 4 (VUNESP / Prédios)</button>
-        </div>
-      </div>
-
-      <!-- Cards de Estatísticas e Média -->
-      <div class="stats-grid">
-        <div class="stat-card">
-          <div class="stat-label">Total de Candidatos</div>
-          <div class="stat-value" id="statTotalAlunos">0</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Escolas / Prédios Listados</div>
-          <div class="stat-value" id="statTotalEscolas">0</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Média de Alunos por Escola</div>
-          <div class="stat-value" id="statMediaAlunos" style="color: var(--success);">0</div>
-        </div>
-      </div>
-
-      <div class="filter-panel">
-        <div class="filter-group">
-          <label for="filtroPeriodo">Período / Horário</label>
-          <select id="filtroPeriodo">
-            <option value="TODOS">Todos os Períodos</option>
-          </select>
-        </div>
-
-        <div class="filter-group" style="flex: 2;">
-          <label for="filtroBusca">Pesquisar por Escola, Código ou Cidade</label>
-          <input type="text" id="filtroBusca" placeholder="Ex: Anhanguera, UNIFACP, Campinas, Paulínia, Sumaré...">
-        </div>
-      </div>
-
-      <div class="results-header">
-        <div>
-          <h2>Ranking Consolidado por Escola</h2>
-          <span id="totalResumo" style="color: var(--subtext); font-size: 0.9rem;"></span>
-        </div>
-        <div class="export-buttons">
-          <button class="btn-export-csv" id="exportCsvBtn">📥 Baixar CSV</button>
-          <button class="btn-export-pdf" id="exportPdfBtn">📄 Baixar PDF</button>
-          <button class="btn-share-wpp" id="shareWppBtn">📲 Enviar PDF no WhatsApp</button>
-        </div>
-      </div>
-
-      <table>
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>Período</th>
-            <th>Escola / Local de Prova</th>
-            <th class="right">Total Alunos</th>
-          </tr>
-        </thead>
-        <tbody id="tableBody"></tbody>
-      </table>
-    </div>
-  </div>
-
-  <script>
-    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-
-    const pdfFileInput = document.getElementById('pdfFileInput');
-    const btnClick = document.getElementById('btnClick');
-    const cardUpload = document.getElementById('cardUpload');
-    const fileNameDisplay = document.getElementById('fileNameDisplay');
-    const progressBox = document.getElementById('progressBox');
-    const progressBar = document.getElementById('progressBar');
-    const statusLabel = document.getElementById('statusLabel');
-    const percentLabel = document.getElementById('percentLabel');
-    const resultsArea = document.getElementById('resultsArea');
-    const tableBody = document.getElementById('tableBody');
-    const totalResumo = document.getElementById('totalResumo');
-    const exportCsvBtn = document.getElementById('exportCsvBtn');
-    const exportPdfBtn = document.getElementById('exportPdfBtn');
-    const shareWppBtn = document.getElementById('shareWppBtn');
-    const filtroPeriodo = document.getElementById('filtroPeriodo');
-    const filtroBusca = document.getElementById('filtroBusca');
-
-    const statTotalAlunos = document.getElementById('statTotalAlunos');
-    const statTotalEscolas = document.getElementById('statTotalEscolas');
-    const statMediaAlunos = document.getElementById('statMediaAlunos');
-    
-    const btnMetodo1 = document.getElementById('btnMetodo1');
-    const btnMetodo2 = document.getElementById('btnMetodo2');
-    const btnMetodo3 = document.getElementById('btnMetodo3');
-    const btnMetodo4 = document.getElementById('btnMetodo4');
-    const methodStatusText = document.getElementById('methodStatusText');
-
-    let dadosGerais = [];
-    let nomeArquivoAtual = "";
-    let pdfBytesEmMemoria = null;
-    let metodoAtual = 1;
-
-    btnClick.addEventListener('click', (e) => {
-      e.stopPropagation();
-      pdfFileInput.click();
-    });
-
-    cardUpload.addEventListener('click', () => {
-      pdfFileInput.click();
-    });
-
-    cardUpload.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      cardUpload.style.borderColor = 'var(--accent)';
-    });
-    cardUpload.addEventListener('dragleave', () => {
-      cardUpload.style.borderColor = 'var(--border)';
-    });
-    cardUpload.addEventListener('drop', (e) => {
-      e.preventDefault();
-      cardUpload.style.borderColor = 'var(--border)';
-      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-        carregarNovoArquivo(e.dataTransfer.files[0]);
-      }
-    });
-
-    pdfFileInput.addEventListener('change', (e) => {
-      if (e.target.files && e.target.files.length > 0) {
-        carregarNovoArquivo(e.target.files[0]);
-      }
-    });
-
-    btnMetodo1.addEventListener('click', () => { if (pdfBytesEmMemoria) executarProcessamento(1); });
-    btnMetodo2.addEventListener('click', () => { if (pdfBytesEmMemoria) executarProcessamento(2); });
-    btnMetodo3.addEventListener('click', () => { if (pdfBytesEmMemoria) executarProcessamento(3); });
-    btnMetodo4.addEventListener('click', () => { if (pdfBytesEmMemoria) executarProcessamento(4); });
-
-    function normalizar(str) {
-      if (!str) return "";
-      return str
-        .replace(/MANH[√\u221A]/gi, 'MANHÃ')
-        .replace(/[√\u221A]/g, 'Ã')
-        .replace(/[∫\u222B]/g, 'º')
-        .replace(/[«\u00AB]/g, 'Ç')
-        .replace(/[⁄\u2044]/g, 'Ú')
-        .replace(/[Õ\u00D5]/g, 'Í')
-        .replace(/[”\u201D]/g, 'Ó')
-        .replace(/[’\u2019]/g, 'Ô')
-        .replace(/[£\u00A3]/g, 'Á')
-        .replace(/[–—]/g, '-')
-        .replace(/\s+/g, ' ')
-        .trim();
-    }
-
-    // Reconstrói as linhas visuais de uma página agrupando por coordenada Y e ordenando por X
-    function extrairLinhasOrdenadas(content) {
-      const linhas = [];
-      const toleranciaY = 3.5;
-
-      for (const item of content.items) {
-        const txt = item.str ? item.str.trim() : "";
-        if (!txt) continue;
-        const x = item.transform[4];
-        const y = item.transform[5];
-
-        let linhaExistente = linhas.find(l => Math.abs(l.y - y) <= toleranciaY);
-        if (!linhaExistente) {
-          linhaExistente = { y, itens: [] };
-          linhas.push(linhaExistente);
-        }
-        linhaExistente.itens.push({ x, str: txt });
-      }
-
-      // Ordena de cima para baixo (Y decrescente no PDF) e da esquerda para a direita (X crescente)
-      linhas.sort((a, b) => b.y - a.y);
-      return linhas.map(l => {
-        l.itens.sort((a, b) => a.x - b.x);
-        return normalizar(l.itens.map(i => i.str).join(' '));
-      });
-    }
-
-    async function carregarNovoArquivo(file) {
-      nomeArquivoAtual = file.name.replace(/\.pdf$/i, '');
-      fileNameDisplay.innerText = `${file.name} (${(file.size / (1024*1024)).toFixed(1)} MB)`;
-      pdfBytesEmMemoria = await file.arrayBuffer();
-      executarProcessamento(1);
-    }
-
-    async function executarProcessamento(metodo) {
-      metodoAtual = metodo;
-      
-      btnMetodo1.className = "btn-method" + (metodo === 1 ? " active-m1" : "");
-      btnMetodo2.className = "btn-method" + (metodo === 2 ? " active-m2" : "");
-      btnMetodo3.className = "btn-method" + (metodo === 3 ? " active-m3" : "");
-      btnMetodo4.className = "btn-method" + (metodo === 4 ? " active-m4" : "");
-
-      if (metodo === 1) methodStatusText.innerHTML = 'Modo ativo: <strong>Método 1 (Padrão IBAM / M-T)</strong>';
-      else if (metodo === 2) methodStatusText.innerHTML = 'Modo ativo: <strong>Método 2 (INEPAM / Blocos de Sala)</strong>';
-      else if (metodo === 3) methodStatusText.innerHTML = 'Modo ativo: <strong>Método 3 (Instituto Mais / Local de Prova)</strong>';
-      else methodStatusText.innerHTML = 'Modo ativo: <strong>Método 4 (VUNESP / Lista de Prédios por Código)</strong>';
-
-      progressBox.style.display = "block";
-      progressBar.style.width = "0%";
-      percentLabel.innerText = "0%";
-      statusLabel.innerText = `Executando Método ${metodo}...`;
-
-      try {
-        const bufferCopia = pdfBytesEmMemoria.slice(0);
-        const loadingTask = pdfjsLib.getDocument({
-          data: bufferCopia,
-          cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
-          cMapPacked: true,
-        });
-
-        const pdf = await loadingTask.promise;
-        const totalPages = pdf.numPages;
-
-        if (metodo === 1) dadosGerais = await processarMetodo1(pdf, totalPages);
-        else if (metodo === 2) dadosGerais = await processarMetodo2(pdf, totalPages);
-        else if (metodo === 3) dadosGerais = await processarMetodo3(pdf, totalPages);
-        else dadosGerais = await processarMetodo4(pdf, totalPages);
-
-        atualizarSelectPeriodos();
-        aplicarFiltroERenderizar();
-
-      } catch (err) {
-        console.error("Erro no processamento:", err);
-        alert("Ocorreu um erro ao processar o arquivo PDF.");
-      } finally {
-        statusLabel.innerText = "Concluído com sucesso!";
-      }
-    }
-
-    // =========================================================================
-    // MÉTODO 1: PESQUISA NORMAL (Padrão IBAM / M-T)
-    // =========================================================================
-    async function processarMetodo1(pdf, totalPages) {
-      const contagem = {};
-      const regexCompleta = /(?:(?:[MT\d]{1,4}\s*[-–]\s*|(?:EE|E\.E\.|EMEF|E\.M\.E\.F\.|UME|U\.M\.E\.|COLÉGIO|COLEGIO|FACULDADE|UNIVERSIDADE|UNIP|UNISANTA|UNISANTOS|UNIMONTE|UNIFESP|ESAMC|UNIMES|CAMPUS)\b)[^,\n\r]+?\s*SALA\s*[A-Z0-9\.\-]+)/gi;
-
-      for (let i = 1; i <= totalPages; i++) {
-        const page = await pdf.getPage(i);
-        const content = await page.getTextContent();
-        let pageText = normalizar(content.items.map(it => it.str).join(' '));
-
-        let match;
-        while ((match = regexCompleta.exec(pageText)) !== null) {
-          let linhaBruta = match[0].trim();
-
-          let periodo = "Geral";
-          if (/MANHÃ|\bM\b|\bM-?\d{2,4}\b/i.test(linhaBruta)) periodo = "Manhã";
-          else if (/TARDE|\bT\b|\bT-?\d{2,4}\b/i.test(linhaBruta)) periodo = "Tarde";
-
-          let escolaConsolidada = linhaBruta
-            .replace(/\s*[-–]\s*(?:MANHÃ|TARDE|[MT])\s*(?:\d+\s*[º°]?\s*)?(?:ANDAR\s*)?[-–]?\s*SALA\s*.*$/i, '')
-            .replace(/\s+(?:MANHÃ|TARDE|[MT])\s*(?:\d+\s*[º°]?\s*)?(?:ANDAR\s*)?[-–]?\s*SALA\s*.*$/i, '')
-            .replace(/\s*[-–]?\s*(?:\d+\s*[º°]?\s*ANDAR|TÉRREO|TERREO)\s*[-–]?\s*SALA\s*.*$/i, '')
-            .replace(/\s*[-–]?\s*SALA\s*.*$/i, '')
-            .replace(/\s*[-–]\s*(?:MANHÃ|TARDE)\s*\d*.*$/i, '')
-            .replace(/\s*[-–]\s*[MT]\s*$/i, '')
-            .replace(/\s*-\s*/g, ' - ')
-            .replace(/[-–\s]+$/, '')
-            .replace(/\s+/g, ' ')
-            .trim();
-
-          if (escolaConsolidada.length > 6 && !/LOCAL\s*(?:DA|DE)?\s*PROVA/i.test(escolaConsolidada) && !/EDITAL/i.test(escolaConsolidada)) {
-            const chave = `${escolaConsolidada.toUpperCase()}___${periodo}`;
-            if (!contagem[chave]) {
-              contagem[chave] = { local: escolaConsolidada, periodo: periodo, total: 0 };
-            }
-            contagem[chave].total++;
-          }
-        }
-
-        if (i % 10 === 0 || i === totalPages) {
-          const pct = Math.round((i / totalPages) * 100);
-          progressBar.style.width = pct + "%";
-          percentLabel.innerText = pct + "%";
-          statusLabel.innerText = `Método 1: página ${i} de ${totalPages}...`;
-          await new Promise(r => setTimeout(r, 0));
-        }
-      }
-
-      return Object.values(contagem).sort((a, b) => b.total - a.total);
-    }
-
-    // =========================================================================
-    // MÉTODO 2: PADRÃO INEPAM / BLOCOS DE SALA
-    // =========================================================================
-    async function processarMetodo2(pdf, totalPages) {
-      const contagem = {};
-      const infoPeriodos = {};
-
-      for (let p = 1; p <= Math.min(5, totalPages); p++) {
-        const pg = await pdf.getPage(p);
-        const txt = normalizar((await pg.getTextContent()).items.map(it => it.str).join(' '));
-        if (/LISTA DE INSCRITOS/i.test(txt)) break;
-
-        const regexInfoPer = /(\d+[º°])\s*Per[íi]odo\s*Prova\s*dia\s*(\d{2}\/\d{2}\/\d{4})\s*[-–]\s*Fechamento\s*dos\s*port[õo]es\s*[àa]s\s*(\d{2}h\d{2})/gi;
-        let mPer;
-        while ((mPer = regexInfoPer.exec(txt)) !== null) {
-          const numPer = `${mPer[1].replace(/°/g, 'º')} Período`;
-          const dataCurta = mPer[2].slice(0, 5);
-          infoPeriodos[numPer] = `${numPer} (${dataCurta} - ${mPer[3]})`;
-        }
-      }
-
-      const regexPeriodo = /(\d+[º°])\s*Per[íi]odo/i;
-      const regexInscricoes = /\b0\d{6}\b/g;
-
-      let periodoCorrente = "";
-      let escolaCorrente = "";
-
-      for (let i = 1; i <= totalPages; i++) {
-        const page = await pdf.getPage(i);
-        const content = await page.getTextContent();
-        const pageText = normalizar(content.items.map(it => it.str).join(' '));
-
-        if (!/LISTA DE INSCRITOS/i.test(pageText)) continue;
-
-        const matchPer = pageText.match(regexPeriodo);
-        if (matchPer) {
-          const chavePer = `${matchPer[1].replace(/°/g, 'º')} Período`;
-          periodoCorrente = infoPeriodos[chavePer] || chavePer;
-        }
-
-        if (/Paulo\s+Freire/i.test(pageText)) escolaCorrente = "EM Professor Paulo Freire";
-        else if (/Valdelice/i.test(pageText)) escolaCorrente = "EM Professora Valdelice Aparecida Medeiros Prass";
-        else if (/Elza\s+Marreiro/i.test(pageText)) escolaCorrente = "EM Elza Marreiro Medina";
-        else if (/Paulo\s+Chagas/i.test(pageText)) escolaCorrente = "EE Engenheiro Paulo Chagas Nogueira";
-        else {
-          const matchOutroLocal = pageText.match(/\d+[º°]\s*Per[íi]odo\s*[-–]?\s*([A-ZÀ-Ú0-9\s\.\-\/]{6,70}?)\s*[-–]?\s*SALA\s*\d+/i);
-          if (matchOutroLocal) {
-            escolaCorrente = matchOutroLocal[1].replace(/Local\/Sala/gi, '').replace(/^[-–\s]+|[-–\s]+$/g, '').trim();
-          }
-        }
-
-        const inscricoesNaPagina = pageText.match(regexInscricoes);
-        if (inscricoesNaPagina && inscricoesNaPagina.length > 0 && escolaCorrente && periodoCorrente) {
-          const chave = `${escolaCorrente.toUpperCase()}___${periodoCorrente}`;
-          if (!contagem[chave]) {
-            contagem[chave] = { local: escolaCorrente, periodo: periodoCorrente, total: 0 };
-          }
-          contagem[chave].total += inscricoesNaPagina.length;
-        }
-
-        if (i % 10 === 0 || i === totalPages) {
-          const pct = Math.round((i / totalPages) * 100);
-          progressBar.style.width = pct + "%";
-          percentLabel.innerText = pct + "%";
-          statusLabel.innerText = `Método 2: página ${i} de ${totalPages}...`;
-          await new Promise(r => setTimeout(r, 0));
-        }
-      }
-
-      return Object.values(contagem).sort((a, b) => {
-        if (a.periodo !== b.periodo) return a.periodo.localeCompare(b.periodo);
-        return b.total - a.total;
-      });
-    }
-
-    // =========================================================================
-    // MÉTODO 3: INSTITUTO MAIS / LOCAL DE PROVA GERAL
-    // =========================================================================
-    async function processarMetodo3(pdf, totalPages) {
-      const contagem = {};
-      const regexTodasEscolas = /(?:(\b\d{2,4})\s*[-–]?\s*)?\b((?:EE|E\.E\.|EMEF|E\.M\.E\.F\.|EMEIF|EMEB|EMEI|EM|E\.M\.|UME|U\.M\.E\.|COLÉGIO|COLEGIO|ESCOLA|FACULDADE|UNIVERSIDADE|FATEC|ETEC|SENAI|SENAC|UNIP|UNISANTA|UNISANTOS)\s+[A-ZÀ-Úa-zà-ú0-9\.\sªº\-]{4,60}?)(?=\s*(?:\(antiga|\bRua\b|\bR\.|\bAv\.|\bAvenida\b|\bAlameda\b|\bAl\.|\bPraça\b|\bPça\.|\bEstrada\b|\bEst\.|\bRodovia\b|\bRod\.|\bTravessa\b|\bTv\.|\b\d{3}\b|\b\d{2}\/\d{2}\b|\bSALA\b|$))/gi;
-
-      for (let i = 1; i <= totalPages; i++) {
-        const page = await pdf.getPage(i);
-        const content = await page.getTextContent();
-        let pageText = normalizar(content.items.map(it => it.str).join(' '));
-
-        if (i <= 6 && !/Inscrição\s*nº|RELAÇÃO DE CANDIDATOS|LOCAL DE PROVA/i.test(pageText)) {
-          continue;
-        }
-
-        let match;
-        while ((match = regexTodasEscolas.exec(pageText)) !== null) {
-          const codigo = match[1] ? match[1].trim() : "";
-          let nomeEscola = match[2]
-            .replace(/Ipojucã/g, 'Ipojuca')
-            .replace(/\(Ipojuca\)/gi, '')
-            .replace(/Prof\.\s*a\b/gi, 'Prof.ª')
-            .replace(/Prof\.(?!ª)/gi, 'Prof.ª')
-            .replace(/^[-–\s]+|[-–\s]+$/g, '')
-            .replace(/\s+/g, ' ')
-            .trim();
 
           if (
             nomeEscola.length < 6 ||
@@ -1570,11 +630,11 @@
             else if (/13h|14h|15h|TARDE/i.test(trechoProximo)) periodo = "Tarde";
           }
 
-          const tituloExibicao = codigo ? `${codigo} - ${nomeEscola}` : nomeEscola;
-          const chave = `${tituloExibicao.toUpperCase()}___${periodo}`;
+          // Exibe apenas o nome limpo da escola, sem código na frente
+          const chave = `${nomeEscola.toUpperCase()}___${periodo}`;
 
           if (!contagem[chave]) {
-            contagem[chave] = { local: tituloExibicao, periodo: periodo, total: 0 };
+            contagem[chave] = { local: nomeEscola, periodo: periodo, total: 0 };
           }
           contagem[chave].total++;
         }
@@ -1588,14 +648,14 @@
         }
       }
 
-      return Object.values(contagem).sort((a, b) => b.total - a.total);
+      return Object.values(contagem);
     }
 
     // =========================================================================
     // MÉTODO 4: VUNESP (1. LISTA DE PRÉDIOS POR CÓDIGO + 2. LISTA DE CANDIDATOS)
     // =========================================================================
     async function processarMetodo4(pdf, totalPages) {
-      const mapaPredios = {}; // Ex: { "0101": { nome: "EE CULTO À CIÊNCIA", cidade: "Campinas - SP" } }
+      const mapaPredios = {};
       const contagem = {};
 
       let emListaDePredios = false;
@@ -1603,15 +663,11 @@
       let codigoEmConstrucao = null;
       let aguardandoNomeDoCodigo = false;
 
-      // Filtra cabeçalhos e rodapés institucionais que se repetem em todas as páginas
       function ehRuidoCabecalhoRodape(linha) {
         return /^(?:PAUL[ÍI]NIA|Prefeitura\s+Municipal|Paul[íi]nia\s+CIDADE|conectada|www\.|Av\.\s+Prefeito\s+Jos[ée]\s+Lozano|\(\d{2}\)\s*\d{4})/i.test(linha);
       }
 
-      // Regex de linha de candidato VUNESP:
-      // Ex: "ABDALA MONTEIRO DA SILVA 3030786-4 001 0104 001 13:00"
       const regexLinhaCandidato = /\b\d{6,9}-\d\s+\d{3}\s+(\d{4})\s+\d{3}\s+(\d{2}:\d{2})\b/;
-      // Fallback caso o número de inscrição tenha ido para outra linha, mas Prédio + Sala + Hora estejam juntos
       const regexFallbackPredioSalaHora = /\b(\d{4})\s+\d{3}\s+(\d{2}:\d{2})\b/;
 
       for (let i = 1; i <= totalPages; i++) {
@@ -1623,14 +679,12 @@
           const linha = linhas[idx];
           if (!linha || ehRuidoCabecalhoRodape(linha)) continue;
 
-          // Detecta início da Lista de Prédios
           if (/LISTA\s+DE\s+PR[ÉE]DIOS/i.test(linha)) {
             emListaDePredios = true;
             emListaDeCandidatos = false;
             continue;
           }
 
-          // Detecta início da Lista de Candidatos
           if (/LISTA\s+DE\s+CANDIDATOS|IN[ÍI]CIO\s+DA\s+PROVA/i.test(linha) && !emListaDeCandidatos) {
             emListaDePredios = false;
             emListaDeCandidatos = true;
@@ -1653,7 +707,6 @@
                 mapaPredios[codigoEmConstrucao].nome = linha.trim();
                 aguardandoNomeDoCodigo = false;
               } else {
-                // Captura a cidade no formato "Campinas - SP", "Paulínia - SP", "Sumaré - SP"
                 const matchCidade = linha.match(/^([A-ZÀ-Úa-zà-ú\s]{3,35}\s*[-–]\s*[A-Z]{2})$/);
                 if (matchCidade && !mapaPredios[codigoEmConstrucao].cidade) {
                   mapaPredios[codigoEmConstrucao].cidade = matchCidade[1].replace(/\s*[-–]\s*/, ' - ').trim();
@@ -1675,7 +728,7 @@
 
             if (matchCand) {
               const codPredio = matchCand[1];
-              const horario = matchCand[2]; // Ex: "13:00"
+              const horario = matchCand[2];
               const horaNum = parseInt(horario.split(':')[0], 10);
 
               let periodo = `Geral (${horario})`;
@@ -1686,12 +739,13 @@
               const infoPredio = mapaPredios[codPredio];
               let nomeExibicao = `Prédio ${codPredio}`;
               if (infoPredio && infoPredio.nome) {
+                const nomeLimpo = limparCodigoInicial(infoPredio.nome);
                 nomeExibicao = infoPredio.cidade
-                  ? `${codPredio} - ${infoPredio.nome} (${infoPredio.cidade})`
-                  : `${codPredio} - ${infoPredio.nome}`;
+                  ? `${nomeLimpo} (${infoPredio.cidade})`
+                  : nomeLimpo;
               }
 
-              const chave = `${codPredio}___${periodo}`;
+              const chave = `${nomeExibicao.toUpperCase()}___${periodo}`;
               if (!contagem[chave]) {
                 contagem[chave] = {
                   local: nomeExibicao,
@@ -1713,7 +767,7 @@
         }
       }
 
-      return Object.values(contagem).sort((a, b) => b.total - a.total);
+      return Object.values(contagem);
     }
 
     function atualizarSelectPeriodos() {
@@ -1728,16 +782,35 @@
     }
 
     filtroPeriodo.addEventListener('change', aplicarFiltroERenderizar);
+    filtroOrdem.addEventListener('change', aplicarFiltroERenderizar);
     filtroBusca.addEventListener('input', aplicarFiltroERenderizar);
 
     function obterDadosFiltrados() {
       const per = filtroPeriodo.value;
+      const ordem = filtroOrdem.value;
       const busca = filtroBusca.value.toLowerCase().trim();
-      return dadosGerais.filter(it => {
+
+      const filtrados = dadosGerais.filter(it => {
         const matchPer = per === "TODOS" || it.periodo === per;
         const matchBusca = busca === "" || it.local.toLowerCase().includes(busca);
         return matchPer && matchBusca;
       });
+
+      // Aplica a ordenação escolhida pelo usuário
+      filtrados.sort((a, b) => {
+        if (ordem === "QTD_DESC") {
+          return b.total - a.total || a.local.localeCompare(b.local, 'pt-BR');
+        } else if (ordem === "QTD_ASC") {
+          return a.total - b.total || a.local.localeCompare(b.local, 'pt-BR');
+        } else if (ordem === "AZ") {
+          return a.local.localeCompare(b.local, 'pt-BR');
+        } else if (ordem === "ZA") {
+          return b.local.localeCompare(a.local, 'pt-BR');
+        }
+        return 0;
+      });
+
+      return filtrados;
     }
 
     function aplicarFiltroERenderizar() {
