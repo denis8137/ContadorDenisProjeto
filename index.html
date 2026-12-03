@@ -23,6 +23,8 @@
       --primary: #0284c7;
       --primary-hover: #0369a1;
       --success: #10b981;
+      --whatsapp: #25d366;
+      --whatsapp-hover: #1ebe5d;
       --danger: #e11d48;
       --gold: #f59e0b;
       --purple: #8b5cf6;
@@ -133,8 +135,10 @@
     .results-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px; }
     .export-buttons { display: flex; gap: 10px; flex-wrap: wrap; }
     
-    .btn-export-csv { background: var(--success); color: #fff; border: none; padding: 10px 18px; border-radius: 8px; font-weight: 700; cursor: pointer; transition: opacity 0.2s; }
-    .btn-export-pdf { background: var(--danger); color: #fff; border: none; padding: 10px 18px; border-radius: 8px; font-weight: 700; cursor: pointer; transition: opacity 0.2s; }
+    .btn-export-csv { background: var(--success); color: #fff; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; transition: opacity 0.2s; }
+    .btn-export-pdf { background: var(--danger); color: #fff; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; transition: opacity 0.2s; }
+    .btn-share-wpp { background: var(--whatsapp); color: #052e16; border: none; padding: 10px 18px; border-radius: 8px; font-weight: 800; cursor: pointer; transition: background 0.2s; display: inline-flex; align-items: center; gap: 6px; }
+    .btn-share-wpp:hover { background: var(--whatsapp-hover); }
     .btn-export-csv:hover, .btn-export-pdf:hover { opacity: 0.9; }
 
     /* Cards de Resumo e Média */
@@ -172,7 +176,7 @@
 
   <div class="container">
     <h1>Analisador de Ensalamento Consolidado por Escola</h1>
-    <p class="desc">Soma automaticamente os candidatos por escola e período, exibindo o ranking geral, média por escola e exportação em CSV e PDF.</p>
+    <p class="desc">Soma automaticamente os candidatos por escola e período, exibindo o ranking geral, média por escola e exportação/compartilhamento em PDF.</p>
 
     <!-- Área de Upload -->
     <div class="upload-card" id="cardUpload">
@@ -244,8 +248,9 @@
           <span id="totalResumo" style="color: var(--subtext); font-size: 0.9rem;"></span>
         </div>
         <div class="export-buttons">
-          <button class="btn-export-csv" id="exportCsvBtn">📥 Baixar Planilha (CSV)</button>
-          <button class="btn-export-pdf" id="exportPdfBtn">📄 Baixar Relatório (PDF)</button>
+          <button class="btn-export-csv" id="exportCsvBtn">📥 Baixar CSV</button>
+          <button class="btn-export-pdf" id="exportPdfBtn">📄 Baixar PDF</button>
+          <button class="btn-share-wpp" id="shareWppBtn">📲 Enviar PDF no WhatsApp</button>
         </div>
       </div>
 
@@ -279,6 +284,7 @@
     const totalResumo = document.getElementById('totalResumo');
     const exportCsvBtn = document.getElementById('exportCsvBtn');
     const exportPdfBtn = document.getElementById('exportPdfBtn');
+    const shareWppBtn = document.getElementById('shareWppBtn');
     const filtroPeriodo = document.getElementById('filtroPeriodo');
     const filtroBusca = document.getElementById('filtroBusca');
 
@@ -529,9 +535,6 @@
     // =========================================================================
     async function processarMetodo3(pdf, totalPages) {
       const contagem = {};
-
-      // Busca qualquer instituição de ensino precedida ou não por código numérico (ex: "101 - EE ...", "EMEF ...", "EE ...")
-      // Encerra a captura antes de logradouro, parêntese explicativo, número de sala ou fim de célula
       const regexTodasEscolas = /(?:(\b\d{2,4})\s*[-–]?\s*)?\b((?:EE|E\.E\.|EMEF|E\.M\.E\.F\.|EMEIF|EMEB|EMEI|EM|E\.M\.|UME|U\.M\.E\.|COLÉGIO|COLEGIO|ESCOLA|FACULDADE|UNIVERSIDADE|FATEC|ETEC|SENAI|SENAC|UNIP|UNISANTA|UNISANTOS)\s+[A-ZÀ-Úa-zà-ú0-9\.\sªº\-]{4,60}?)(?=\s*(?:\(antiga|\bRua\b|\bR\.|\bAv\.|\bAvenida\b|\bAlameda\b|\bAl\.|\bPraça\b|\bPça\.|\bEstrada\b|\bEst\.|\bRodovia\b|\bRod\.|\bTravessa\b|\bTv\.|\b\d{3}\b|\b\d{2}\/\d{2}\b|\bSALA\b|$))/gi;
 
       for (let i = 1; i <= totalPages; i++) {
@@ -539,7 +542,6 @@
         const content = await page.getTextContent();
         let pageText = normalizar(content.items.map(it => it.str).join(' '));
 
-        // Pula páginas iniciais que contêm apenas regras gerais (sem tabela de candidatos)
         if (i <= 6 && !/Inscrição\s*nº|RELAÇÃO DE CANDIDATOS|LOCAL DE PROVA/i.test(pageText)) {
           continue;
         }
@@ -556,7 +558,6 @@
             .replace(/\s+/g, ' ')
             .trim();
 
-          // Filtra ruídos de cabeçalho/texto que não são nomes de escolas
           if (
             nomeEscola.length < 6 ||
             /^(?:DE|DA|DO|DOS|DAS|EM|PARA|COM|NO|NA)\b/i.test(nomeEscola) ||
@@ -565,7 +566,6 @@
             continue;
           }
 
-          // Identifica período pelo código (1xx = Manhã, 2xx = Tarde) ou horário próximo no texto
           let periodo = "Geral";
           if (codigo.startsWith("1")) {
             periodo = "Manhã";
@@ -672,31 +672,10 @@
       resultsArea.style.display = "block";
     }
 
-    // Exportar para CSV
-    exportCsvBtn.addEventListener('click', () => {
-      const dados = obterDadosFiltrados();
-      if (dados.length === 0) return;
-
-      let csv = "\uFEFFPosição;Período;Escola / Local de Prova;Total de Alunos\n";
-      dados.forEach((item, i) => {
-        csv += `${i + 1};"${item.periodo}";"${item.local.replace(/"/g, '""')}";${item.total}\n`;
-      });
-
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `relatorio_escolas_${nomeArquivoAtual || 'edital'}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-    });
-
-    // Exportar para PDF
-    exportPdfBtn.addEventListener('click', () => {
-      const dados = obterDadosFiltrados();
-      if (dados.length === 0) return;
-
+    // =========================================================================
+    // FUNÇÃO CENTRAL PARA GERAR O DOCUMENTO PDF
+    // =========================================================================
+    function criarDocumentoPDF(dados) {
       const { jsPDF } = window.jspdf;
       const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
@@ -760,7 +739,71 @@
         }
       });
 
-      doc.save(`relatorio_escolas_${nomeArquivoAtual || 'edital'}.pdf`);
+      const nomeSaida = `relatorio_escolas_${nomeArquivoAtual || 'edital'}.pdf`;
+      return { doc, nomeSaida, totalAlunos, mediaAlunos };
+    }
+
+    // Exportar para CSV
+    exportCsvBtn.addEventListener('click', () => {
+      const dados = obterDadosFiltrados();
+      if (dados.length === 0) return;
+
+      let csv = "\uFEFFPosição;Período;Escola / Local de Prova;Total de Alunos\n";
+      dados.forEach((item, i) => {
+        csv += `${i + 1};"${item.periodo}";"${item.local.replace(/"/g, '""')}";${item.total}\n`;
+      });
+
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `relatorio_escolas_${nomeArquivoAtual || 'edital'}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    });
+
+    // Baixar PDF no dispositivo
+    exportPdfBtn.addEventListener('click', () => {
+      const dados = obterDadosFiltrados();
+      if (dados.length === 0) return;
+
+      const { doc, nomeSaida } = criarDocumentoPDF(dados);
+      doc.save(nomeSaida);
+    });
+
+    // Compartilhar PDF direto no WhatsApp
+    shareWppBtn.addEventListener('click', async () => {
+      const dados = obterDadosFiltrados();
+      if (dados.length === 0) return;
+
+      const { doc, nomeSaida, totalAlunos, mediaAlunos } = criarDocumentoPDF(dados);
+      const pdfBlob = doc.output('blob');
+      const arquivoPdf = new File([pdfBlob], nomeSaida, { type: 'application/pdf' });
+
+      const textoMensagem = `📊 *Relatório de Ensalamento - ${nomeArquivoAtual || 'Concurso'}*\n` +
+        `👥 Total: *${totalAlunos.toLocaleString('pt-BR')}* alunos em *${dados.length}* escolas/turnos\n` +
+        `📈 Média: *${mediaAlunos}* alunos/escola`;
+
+      // 1. Tenta usar a API nativa de compartilhamento (funciona direto no celular Android/iOS anexando o arquivo no WhatsApp)
+      if (navigator.canShare && navigator.canShare({ files: [arquivoPdf] })) {
+        try {
+          await navigator.share({
+            files: [arquivoPdf],
+            title: 'Relatório de Ensalamento',
+            text: textoMensagem
+          });
+          return;
+        } catch (err) {
+          // Se o usuário cancelou o compartilhamento, não faz nada
+          if (err.name === 'AbortError') return;
+        }
+      }
+
+      // 2. Fallback para Computador (Desktop): baixa o PDF e abre o WhatsApp Web com o texto pronto
+      doc.save(nomeSaida);
+      const urlWhatsApp = `https://api.whatsapp.com/send?text=${encodeURIComponent(textoMensagem + '\n\n_(O arquivo PDF foi baixado no seu dispositivo — basta anexá-lo nesta conversa)_')}`;
+      window.open(urlWhatsApp, '_blank');
     });
   </script>
 </body>
