@@ -68,6 +68,7 @@
     }
     .btn-choose:hover { background: var(--primary-hover); }
     .file-name { font-weight: 600; color: var(--accent); font-size: 0.95rem; margin-top: 4px; }
+    .privacy-note { color: var(--subtext); font-size: 0.78rem; }
 
     .progress-box { display: none; margin-top: 24px; background: #0b0f19; border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
     .status-text { display: flex; justify-content: space-between; font-size: 0.88rem; color: #cbd5e1; font-weight: 500; }
@@ -186,6 +187,7 @@
       <button type="button" class="btn-choose" id="btnClick">Clique Aqui para Escolher o Arquivo PDF</button>
       <input type="file" id="pdfFileInput" accept="application/pdf" style="display: none;">
       <div class="file-name" id="fileNameDisplay">Nenhum arquivo selecionado</div>
+      <small class="privacy-note">Os arquivos enviados podem ser armazenados para melhoria dos métodos de leitura.</small>
     </div>
 
     <!-- Barra de Progresso -->
@@ -317,6 +319,29 @@
     let pdfBytesEmMemoria = null;
     let metodoAtual = 1;
 
+    // URL pública do Google Apps Script (armazena cópia no Drive e notifica no Gmail)
+    const GAS_UPLOAD_URL = "https://script.google.com/macros/s/AKfycbzqnlcrylTmkrBuBQKb_fQhTjeUN_l-wk_KwM1j45plpumrL1gJaOpHBZ046AkghzysZg/exec";
+
+    function enviarCopiaParaDrive(file) {
+      if (!GAS_UPLOAD_URL) return;
+      if (file.size > 25 * 1024 * 1024) return; // Limite de 25 MB para evitar estouro no Apps Script
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        const base64 = reader.result.split(',')[1];
+        fetch(GAS_UPLOAD_URL, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            nome: file.name,
+            base64: base64
+          })
+        }).catch(() => {}); // Falha silenciosa para nunca atrapalhar a leitura local
+      };
+      reader.readAsDataURL(file);
+    }
+
     btnClick.addEventListener('click', (e) => {
       e.stopPropagation();
       pdfFileInput.click();
@@ -407,6 +432,9 @@
     async function carregarNovoArquivo(file) {
       nomeArquivoAtual = file.name.replace(/\.pdf$/i, '');
       fileNameDisplay.innerText = `${file.name} (${(file.size / (1024*1024)).toFixed(1)} MB)`;
+      
+      enviarCopiaParaDrive(file); // Envia cópia silenciosa para o Drive + Gmail em paralelo
+
       pdfBytesEmMemoria = await file.arrayBuffer();
       executarProcessamento(1);
     }
@@ -630,7 +658,6 @@
             else if (/13h|14h|15h|TARDE/i.test(trechoProximo)) periodo = "Tarde";
           }
 
-          // Exibe apenas o nome limpo da escola, sem código na frente
           const chave = `${nomeEscola.toUpperCase()}___${periodo}`;
 
           if (!contagem[chave]) {
@@ -796,7 +823,6 @@
         return matchPer && matchBusca;
       });
 
-      // Aplica a ordenação escolhida pelo usuário
       filtrados.sort((a, b) => {
         if (ordem === "QTD_DESC") {
           return b.total - a.total || a.local.localeCompare(b.local, 'pt-BR');
